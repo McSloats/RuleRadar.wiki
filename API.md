@@ -21,14 +21,29 @@ RuleRadar serves a **read-only JSON API** for querying the detection rules it tr
 ## Getting a key
 
 1. Log in to RuleRadar and open **Settings → API Key**.
-2. Click **Generate API Key**.
-3. Copy the key immediately. **It is shown only once.** RuleRadar stores only a hash of it and can't show it again.
+2. Choose how long the key should last under **Expires after**: 1 day, 7 days, 30 days (the default), 90 days, 1 year or Never.
+3. Click **Generate API Key**.
+4. Copy the key immediately. **It is shown only once.** RuleRadar stores only a hash of it and can't show it again.
 
-Each user can have **one** key, and it has the same access as that user's account. If you lose the key, click **Revoke Key** and generate a new one. Revoking takes effect on the very next request.
+Each user can have **one** key, and it has the same access as that user's account.
 
-Admins can revoke any user's key from **Admin → Users**. Deleting a user deletes their key.
+### Managing your key
 
-Settings shows the start of your key (for example `rr_AbC12345…`), when it was created, and when and from which IP it was last used. Last-used is updated at most once a minute.
+| Action | What happens |
+|---|---|
+| **Regenerate Key** | Revokes your current key and issues a new one in a single step, with the expiration you pick. The old key stops working immediately; the new one is shown once. Use it if you lose the key, it expires, or you want to rotate it. |
+| **Revoke Key** | Deletes your key. It stops working on the very next request. You can generate a new one at any time. |
+
+Admins can revoke any user's key from **Admin → Users**, which also shows whether each key is active or expired. Deleting a user deletes their key.
+
+Settings shows the start of your key (for example `rr_AbC12345…`), when it was created, when it expires, and when and from which IP it was last used. Last-used is updated at most once a minute.
+
+### Expiration
+
+- An expired key is rejected with `401` and the message `API key has expired. Regenerate it on the Settings page.` It stays listed on Settings as **Expired** until you regenerate or revoke it.
+- Expiry is checked on every request, to the second.
+- `GET /me` returns `key_expires_at`, so a script can warn before its key runs out.
+- **Never** keys stay valid until revoked. Prefer an expiration unless something long-running depends on the key, and rotate never-expiring keys yourself.
 
 ## Authentication
 
@@ -40,7 +55,7 @@ Authorization: Bearer rr_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 - This header is the **only** way to authenticate. Keys in the URL (`?api_key=`), other headers (`X-API-Key`), and browser login sessions are all rejected.
 - Keys start with `rr_`. Secret scanners can match that prefix if a key ends up somewhere it shouldn't.
-- A missing, invalid or revoked key gets `401 Unauthorized` with a `WWW-Authenticate: Bearer realm="RuleRadar"` header.
+- A missing, invalid, revoked or expired key gets `401 Unauthorized` with a `WWW-Authenticate: Bearer realm="RuleRadar"` header. For an expired key, the message says so.
 
 Store the key the way you would a password: in an environment variable or a secret manager, not in source code.
 
@@ -119,7 +134,7 @@ Every error has the same shape:
 | Status | Meaning |
 |---|---|
 | `400` | A query parameter is invalid. The message says which one and why. |
-| `401` | The key is missing, invalid or revoked. |
+| `401` | The key is missing, invalid, revoked or expired. |
 | `404` | The endpoint or rule doesn't exist. |
 | `405` | The method isn't `GET`. |
 | `429` | Rate limited. Wait for the number of seconds in the `Retry-After` header. |
@@ -141,16 +156,19 @@ The limits are kept in memory and reset when RuleRadar restarts.
 
 ### `GET /me`
 
-Returns who the key belongs to. Use it to check that a key works.
+Returns who the key belongs to and when the key expires. Use it to check that a key works.
 
 ```json
 {
   "username": "alice",
   "is_admin": false,
   "key_prefix": "rr_AbC12345",
-  "key_created_at": "2026-10-18T17:19:09Z"
+  "key_created_at": "2026-10-18T17:19:09Z",
+  "key_expires_at": "2026-11-17T17:19:09Z"
 }
 ```
+
+`key_expires_at` is `null` for a key that never expires.
 
 ### `GET /status`
 
@@ -377,6 +395,15 @@ Appears in `/updates` when a monitored repo publishes a GitHub release.
 curl -s -H "Authorization: Bearer $RULERADAR_API_KEY" http://localhost:5000/api/v1/me
 ```
 
+### Warn when the key expires within 7 days
+
+```bash
+EXP=$(curl -s -H "Authorization: Bearer $RULERADAR_API_KEY" http://localhost:5000/api/v1/me | jq -r '.key_expires_at // empty')
+if [ -n "$EXP" ] && [ "$(date -u -d "$EXP" +%s)" -lt "$(date -u -d '+7 days' +%s)" ]; then
+  echo "RuleRadar API key expires $EXP — regenerate it on Settings" >&2
+fi
+```
+
 ### Titles of rules modified in the last day
 
 ```bash
@@ -432,7 +459,8 @@ curl -s -H "Authorization: Bearer $RULERADAR_API_KEY" \
 
 ## Security notes
 
-- **Storage.** A key is `rr_` plus 256 random bits. RuleRadar stores only its SHA-256 hash, so a copy of the database doesn't reveal any keys. A lost key can't be recovered, only revoked and replaced.
+- **Storage.** A key is `rr_` plus 256 random bits. RuleRadar stores only its SHA-256 hash, so a copy of the database doesn't reveal any keys. A lost key can't be recovered, only regenerated or revoked.
 - **Transport.** RuleRadar serves plain HTTP by default. Anyone who can watch the network between your client and the server can read a key sent over it. If keys will cross a network you don't trust, put RuleRadar behind an HTTPS reverse proxy and set `RULERADAR_SITE_URL` to its `https://` address.
+- **Lifetime.** Give keys an expiration and regenerate them periodically. Regenerating revokes the old key in the same step, so there's never a window where two keys work.
 - **Access.** A key has the same access as its user. The API is read-only and has no admin-only endpoints.
-- **Auditing.** Generating and revoking keys, and failed API authentications, are recorded in **Admin → Activity Log**.
+- **Auditing.** Generating, regenerating and revoking keys (with the chosen expiration), uses of expired keys, and failed API authentications are recorded in **Admin → Activity Log**.
