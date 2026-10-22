@@ -226,7 +226,7 @@ Searches the current rules. Results are sorted by most recently updated first an
 | `q` | Title contains this text |
 | `description` | Description contains this text |
 | `source` | Exact source name, e.g. `sigma` (see [`/repos`](#get-repos)) |
-| `mitre` | A MITRE technique (e.g. `T1059`, `T1059.001`) or tactic (e.g. `Execution`) |
+| `mitre` | A MITRE ATT&CK technique ID. Matches as a substring, so `T1059` also finds its sub-techniques such as `T1059.001`. RuleRadar tracks techniques only, not tactics. |
 | `details` | Text anywhere in the detection logic, SPL, author, status, date, references or the raw rule file |
 | `days` | Updated in the last N days |
 | `since` | Updated at or after this time (see [`since`](#time-filters-days-and-since)) |
@@ -343,10 +343,9 @@ A rule matches if it matches **any** filter entry. Within an entry, every non-em
 | `author` | string | May be empty |
 | `status` | string | The rule's own status (e.g. `stable`, `experimental`); may be empty |
 | `date` | string | The rule's own date field, as written in the file; may be empty |
-| `mitre_techniques` | string[] | e.g. `["T1059", "T1059.001"]` |
-| `mitre_tactics` | string[] | e.g. `["Execution"]`. For Sublime rules, Sublime's own categories. |
+| `mitre_techniques` | string[] | MITRE ATT&CK technique IDs found anywhere in the rule file, e.g. `["T1059", "T1059.001"]`. Empty if the rule references none. Sublime rules use their own categories rather than ATT&CK IDs, so they rarely have any. |
 | `references` | string[] | URLs |
-| `detection_logic` | string | Sigma `detection:` block, Elastic query (prefixed `[EQL]`, `[KQL]` or `[ES\|QL]`), Sublime MQL, Anvilogic non-Splunk logic. Empty for Splunk and Panther. |
+| `detection_logic` | string | Sigma `detection:` block, Elastic query, prefixed with its language: `[EQL]`, `[KUERY]` (KQL), `[ESQL]` or `[LUCENE]`, or no prefix when the rule has no query language (e.g. machine-learning rules), Sublime MQL, Anvilogic non-Splunk logic. Empty for Splunk and Panther. |
 | `spl` | string | Splunk SPL (Splunk, and Anvilogic Splunk rules). Otherwise empty. |
 | `rule_url` | string | The file on GitHub |
 | `first_seen` | timestamp | When RuleRadar first indexed the rule |
